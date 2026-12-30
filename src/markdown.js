@@ -30,6 +30,56 @@ const REGEX_REP_ESC_CHAR_LINK_TEXT =
 const REGEX_CLOSING_LINK =
   new RegExp(`^((?:[^\\]]|\\${MD_ESCAPE_CHAR}])+?)]\\(([^)]+?)\\)`)
 
+const REGEX_MULTILINE_CODE = /^```(\w*)\n((.|\n(?!```))+)\n```/
+const REGEX_LINK_DEFINITION =
+  /^ {0,3}\[(?!\^)((?:\\.|[^\\[\]])+)]:[ \t]*(?:<([^<>]*)>|([^\s<>]+))(?:[ \t]+"([^"]*)")?\s*$/
+const REGEX_REFERENCE_LINK =
+  /^((?:\\.|[^\\\]])+)](?:\[(?!\^)((?:\\.|[^\\[\]])*)])?/
+
+/** @typedef {Map<string, {url: string, title?: string}>} LinkDefinitions */
+
+/** @param {string} label */
+const normalizeLabel = label =>
+  label.trim().replace(/\s+/g, ' ').toLowerCase()
+
+/**
+ * Collect destinations before rendering so a definition can follow its uses.
+ * @param {string} text
+ * @param {boolean} allowMultilineCode
+ */
+const collectLinkDefinitions = (text, allowMultilineCode) => {
+  /** @type {LinkDefinitions} */
+  const links = new Map()
+  /** @type {Set<number>} */
+  const positions = new Set()
+  let start = 0
+
+  while (start < text.length) {
+    if (allowMultilineCode && text.startsWith('```', start)) {
+      const code = REGEX_MULTILINE_CODE.exec(text.substring(start))
+      if (code) {
+        start += code[0].length
+        continue
+      }
+    }
+
+    const end = text.indexOf('\n', start)
+    const match = REGEX_LINK_DEFINITION.exec(text.substring(start, end))
+    if (match) {
+      const label = normalizeLabel(match[1])
+      if (label) {
+        positions.add(start)
+        if (!links.has(label)) {
+          links.set(label, { url: match[2] ?? match[3], title: match[4] })
+        }
+      }
+    }
+    start = end + 1
+  }
+
+  return { links, positions }
+}
+
 /**
  * @param {string} text
  * @returns {string}
@@ -104,7 +154,15 @@ const setHTMLAttributes = (element, attributesText) => {
  * @param {ParserOptions} [opt] Parser options
  * @returns {Element} HTML Text
  */
-const parse = (markdownText, opt) => {
+const parse = (markdownText, opt) => parseText(markdownText, opt)
+
+/**
+ * @param {string} markdownText
+ * @param {ParserOptions} [opt]
+ * @param {LinkDefinitions} [inheritedLinks] Document links available in footnotes
+ * @returns {Element}
+ */
+const parseText = (markdownText, opt, inheritedLinks) => {
   const allowHeader = parseBoolean(opt?.allowHeader, true)
   const allowHeaderFormat = parseBoolean(opt?.allowHeaderFormat, false)
   const allowLink = parseBoolean(opt?.allowLink, true)
@@ -127,6 +185,10 @@ const parse = (markdownText, opt) => {
 
   const text = `${markdownText}\n`
   const textSize = text.length
+  const references = allowLink && !inheritedLinks && text.includes(']:')
+    ? collectLinkDefinitions(text, allowMultilineCode)
+    : null
+  const links = inheritedLinks ?? references?.links
 
   /** @type {null|Element} */
   let currentNode = null
@@ -192,7 +254,7 @@ const parse = (markdownText, opt) => {
     /** @type {boolean} */
     let caseFound = false
 
-    if (lineText.trim().length === 0) {
+    if (references?.positions.has(cursor) || lineText.trim().length === 0) {
       if (currentNode != null
       && currentNode.tagName === 'P') {
         flushBody()
@@ -512,8 +574,7 @@ const parse = (markdownText, opt) => {
       } else if (allowMultilineCode
       && lineText.startsWith('```')) {
         /** @type {null|RegExpExecArray} */
-        const match = /^```(\w*)\n((.|\n(?!```))+)\n```/
-          .exec(text.substring(cursor))
+        const match = REGEX_MULTILINE_CODE.exec(text.substring(cursor))
 
         if (match != null) {
           flushBody()
@@ -761,17 +822,27 @@ const parse = (markdownText, opt) => {
                   lastFlushCursor += ff
                 }
               } else if (allowLink) {
-                const endMatch = REGEX_CLOSING_LINK.exec(restLineText)
+                const inline = REGEX_CLOSING_LINK.exec(restLineText)
+                const endMatch = inline ?? (links && REGEX_REFERENCE_LINK.exec(restLineText))
+                const reference = !inline && endMatch
+                  ? links?.get(normalizeLabel(endMatch[2] || endMatch[1]))
+                  : null
 
-                if (endMatch) {
+                if (endMatch && reference && next(-1) === '!') {
+                  // Keep unsupported reference-style images as text.
+                  ff = 1 + endMatch[0].length
+                } else if (endMatch && (inline || reference)) {
                   flush()
 
                   const title = endMatch[1]
                     .replace(REGEX_REP_ESC_CHAR_LINK_TEXT, ']')
-                  const url = endMatch[2]
+                  const url = reference?.url ?? endMatch[2]
 
                   const linkNode = document.createElement('A')
                   linkNode.setAttribute('href', url)
+                  if (reference?.title != null) {
+                    linkNode.setAttribute('title', reference.title)
+                  }
                   linkNode.textContent = title
                   linkNode.onAttach = opt?.onLink
 
@@ -858,7 +929,7 @@ const parse = (markdownText, opt) => {
 
       if (refValue != null) {
         /** @type {Element} */
-        const contentParsed = parse(refValue, Object.assign({}, opt, {
+        const contentParsed = parseText(refValue, Object.assign({}, opt, {
           allowHeader: false,
           allowImage: false,
           allowMultilineCode: false,
@@ -867,7 +938,7 @@ const parse = (markdownText, opt) => {
           allowHorizontalLine: false,
           allowQuote: false,
           allowFootnote: false,
-        }))
+        }), links ?? new Map())
 
         /** @type {null|Element} */
         const contentNode = contentParsed?.firstChildElement
