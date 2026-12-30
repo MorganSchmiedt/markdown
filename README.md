@@ -350,6 +350,23 @@ According to [[1\]](#ref1), this package is the best!
 ```
 
 
+#### Reference links
+
+Define a destination on its own line, before or after the text that uses it.
+Use `[text][label]` to choose the link text. When the text matches the label,
+`[label]` and `[label][]` also work.
+
+```md
+See the [guide] or read [the instructions][guide].
+
+[guide]: /getting-started "Getting started"
+```
+
+Labels ignore case and repeated whitespace. The first definition wins. A
+destination containing spaces needs angle brackets, as in `[guide]: <my guide>`.
+The optional title uses double quotes. Reference links use the same
+`allowLink` and `onLink` options as inline links.
+
 ### Image
 
 An image starts with an exclamation mark (`!`) followed by an alt text in square brackets (`[]`), followed by the URL in round brackets (`( )`). i.e. `![alt text](image_url)`

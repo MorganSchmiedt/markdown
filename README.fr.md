@@ -350,6 +350,25 @@ Selon [[1\]](#ref1), ce module est le meilleur !
 ```
 
 
+#### Liens par référence
+
+Définissez la destination sur une ligne distincte, avant ou après le texte qui
+l'utilise. La syntaxe `[texte][identifiant]` permet de choisir le texte du lien.
+Si le texte correspond à l'identifiant, vous pouvez aussi écrire
+`[identifiant]` ou `[identifiant][]`.
+
+```md
+Consultez le [guide] ou lisez [les instructions][guide].
+
+[guide]: /demarrage "Premiers pas"
+```
+
+Les identifiants ignorent la casse et les espaces répétés. La première
+définition est retenue. Si la destination contient des espaces, entourez-la de
+chevrons, par exemple `[guide]: <mon guide>`. Le titre facultatif se place
+entre guillemets doubles. Les options `allowLink` et `onLink` s'appliquent
+également aux liens par référence.
+
 ### Image
 
 Une image commence par un point d'exclamation (`!`) suivie d'un texte alternatif entouré de de crochets (`[]`), suivi de l'adresse (URL) entouré de parenthèses (`( )`). i.e. `![text alt.](lien_de_l_image)`
